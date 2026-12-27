@@ -826,6 +826,16 @@
       <button class="modal-close" onclick="toggleChangelogModal(false)">&times;</button>
     </div>
     <div class="modal-body">
+      <!-- v6.4.0 by Claude：新增版本紀錄 -->
+      <div class="history-item">
+        <div class="history-tag">v6.4.0 by Claude - AI Passport 同步記錄</div>
+        <div class="history-desc">
+          <ul>
+            <li><b>同步記錄：</b>「進度」新增 AI Passport 最後同步時間與最近 20 次同步，列出每次的題數、答對數與完成天數，點開可看單字和對錯。</li>
+            <li>沒有新作答的同步只更新最後同步時間；這一版之前上傳的紀錄沒有保存同步時間，改以作答日期顯示。</li>
+          </ul>
+        </div>
+      </div>
       <!-- v6.3.1 by Claude：新增版本紀錄 -->
       <div class="history-item">
         <div class="history-tag">v6.3.1 by Claude - 網站與 AI Passport 進度加總</div>
@@ -1324,9 +1334,48 @@ function renderCombinedProgress(p) {
     <div style="display:flex; height:8px; border-radius:4px; overflow:hidden; background:#e2e8f0; margin:8px 0;">
       <div style="width:${p.total ? web / p.total * 100 : 0}%; background:var(--primary);"></div><div style="flex:${p.device ? 1 : 0}; background:#f59e0b;"></div></div>
     ${row("🔵 網站", web + " 題")}${row("🟠 AI Passport", p.device + " 題")}${row("今天", p.week[0] + " 題")}${row("單字錯題本", p.mistakes + " 字")}
+    ${title("AI Passport 同步記錄")}<div id="passportLogBox">讀取中…</div>
     ${title("近 7 天題數")}<div style="display:flex; align-items:flex-end;">${bars}</div>
     ${title("各題型")}${p.kinds.map((k, i) => row(names[i], `${k.total} 題・${pct(k.correct, k.total)}%・${k.days}/30 天`)).join("")}
     ${title("單字每日成績")}<div style="display:grid; grid-template-columns:repeat(6, 1fr); gap:5px;">${days}</div>`;
+}
+
+// v6.4.0 by Claude：AI Passport 同步記錄。資料來自雲端函式 passport_log；單字文字由裝置上傳，一律經過 escapeHtml
+function formatTaipei(iso, withTime) {
+  const o = { timeZone: "Asia/Taipei", month: "numeric", day: "numeric" };
+  if (withTime) Object.assign(o, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  return new Date(iso).toLocaleString("zh-TW", o);
+}
+function renderPassportLog(log) {
+  const syncs = (log && log.syncs) || [];
+  const last = (log && log.last) || (syncs.find(s => s.at) || {}).at;
+  const items = syncs.map(s => {
+    const when = s.at ? formatTaipei(s.at, true) : `${formatTaipei(s.happened)} 作答`;
+    const days = s.days.map(d => `完成第 ${Number(d.day)} 天 (${Number(d.score)}/${Number(d.total)})`).join("、");
+    const words = s.words.map(([en, zh, ok]) => `<div style="display:flex; gap:8px; padding:2px 0;">
+        <span style="color:${ok ? "#16a34a" : "var(--danger)"}; font-weight:700;">${ok ? "✓" : "✗"}</span>
+        <b style="overflow-wrap:anywhere;">${escapeHtml(en)}</b><span style="color:var(--muted); margin-left:auto; text-align:right;">${escapeHtml(zh)}</span></div>`).join("");
+    return `<details style="border:1px solid #e2e8f0; border-radius:8px; padding:7px 10px; margin-bottom:6px;">
+      <summary style="cursor:pointer;"><b>${when}</b>　${Number(s.n)} 題，答對 ${Number(s.ok)}${days ? `<div style="color:#166534; font-size:12px; padding-left:14px;">${days}</div>` : ""}</summary>
+      <div style="max-height:220px; overflow-y:auto; margin-top:6px; border-top:1px dashed #e2e8f0; padding-top:4px;">${words || "這次只上傳每日成績"}</div></details>`;
+  });
+  // 先列最近 5 次，其餘收合，避免把下面的內容推得太遠
+  const list = items.slice(0, 5).join("") + (items.length > 5 ? `<details><summary style="cursor:pointer; color:var(--primary); margin-bottom:6px;">顯示較早的 ${items.length - 5} 次</summary>${items.slice(5).join("")}</details>` : "");
+  const older = syncs.some(s => !s.at) ? `<div style="font-size:11px; color:var(--muted);">較早的紀錄沒有保存同步時間，改以作答日期顯示。</div>` : "";
+  return `<div style="margin-bottom:6px;">最後同步：<b>${last ? formatTaipei(last, true) : "尚無紀錄"}</b></div>${list || "還沒有 AI Passport 上傳的作答。"}${older}`;
+}
+
+// v6.4.0 by Claude：同步記錄另外讀取，失敗或雲端尚未更新時不影響上方的加總進度
+async function loadPassportLog() {
+  const user = currentUser;
+  let html = "暫時無法讀取同步記錄，請稍後再試。";
+  try {
+    const { data, error } = await supabaseClient.rpc("passport_log");
+    if (error && error.code === "PGRST202") html = "雲端尚未開啟同步記錄，請管理者重新執行 passport_sync.sql。";
+    else if (!error) html = renderPassportLog(data);
+  } catch (err) { /* 維持上方的提示文字 */ }
+  const box = document.getElementById("passportLogBox");
+  if (box && currentUser === user) box.innerHTML = html;
 }
 
 async function toggleProgressModal(show) {
@@ -1339,6 +1388,7 @@ async function toggleProgressModal(show) {
     const p = parseCombinedProgress(await loadCombinedProgress());
     if (!p.ok) throw new Error("old passport_sync");
     body.innerHTML = renderCombinedProgress(p);
+    loadPassportLog(); // v6.4.0 by Claude
   } catch (err) {
     body.innerText = "暫時無法讀取進度，請稍後再試。作答紀錄仍保存在這台裝置。";
   }

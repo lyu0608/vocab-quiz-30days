@@ -8,7 +8,7 @@
 1. **每一處程式修改都要加註解**：繁體中文，開頭標註版本與作者，例如
    `// v6.3.1 by Claude：修正…` (HTML 用 `<!-- v6.3.1 by Claude：… -->`)。
 2. **版本紀錄要延續**：在 `vocab-quiz-30days.html` 的 `#changelogModal` 最上方新增一筆
-   `vX.Y.Z by Claude - 標題`，保留所有舊紀錄。目前最新版本：**v6.3.1**。
+   `vX.Y.Z by Claude - 標題`，保留所有舊紀錄。目前最新版本：**v6.4.0**。
 3. **題庫檔不可手改**：`vocab2000.js`、`cap_exam_bank.js`、`cap_listening_bank.js` 一律用 `tools/` 的程式重新產生。
 4. **真題與聽力只能用國中教育會考官方原題與官方答案**，不可自編題目或標示假的出處；看圖題不收錄。
 5. 插入 `innerHTML` 的文字一律經過 `escapeHtml()`。
