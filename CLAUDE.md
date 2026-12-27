@@ -21,6 +21,11 @@
 - 新增會被網頁載入的檔案時，同步更新 `sw.js` 的 `CORE`、主程式的 `VERSION_CHECK_FILES`、`uploadgithub.bat` 的複製清單。
 - `sw.js` 與網站 `exams/eng/` 的 `2000words.html`、`vocab.html` 共用，不可移除它們。
 
+## 雙專案同步更新 (使用者要求)
+
+本專案與 AI Passport 韌體 [vocab-at-aipassport-2](https://github.com/lyu0608/vocab-at-aipassport-2) 是一組，**更新任何一邊，都要在同一次工作中同步更新另一邊**。
+要改哪些檔案、版本對照表，見 [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md) §11。沒有完成對方的更新，就不算完成；無法存取對方 repo 時，要明確告訴使用者還缺什麼。
+
 ## 提交與部署
 
 - 資料夾內有與本專案無關的檔案 (`AI_Passport/`、`客語朗讀115/`、`tools/hakka_*.py`、PDF/APK/zip)。

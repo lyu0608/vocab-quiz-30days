@@ -209,3 +209,37 @@ node tools/selftest.js
 - [ ] 聽力 3 題 (106-13、107-13、108-16) 語音辨識不清，僅確認未與官方答案矛盾。
 - [ ] 主程式為單一 2,300 行檔案，若要大幅開發可考慮拆分 JS/CSS (需同步調整 `sw.js` CORE、`VERSION_CHECK_FILES`、`uploadgithub.bat`、自動測試)。
 - [ ] `software_requirements_specification.md` 內容過時，可依本文件更新；`vocab2000.json` 可刪除。
+
+---
+
+## 11. 與 AI Passport 韌體同步更新 (使用者要求，必守)
+
+| 專案 | 內容 |
+|---|---|
+| [vocab-quiz-30days](https://github.com/lyu0608/vocab-quiz-30days) (本專案) | 網站 |
+| [vocab-at-aipassport-2](https://github.com/lyu0608/vocab-at-aipassport-2) | AI Passport 韌體、雲端函式 `cloud/passport_sync.sql` |
+
+**更新任何一邊，都要在同一次工作中同步更新另一邊。**
+
+1. 動手前先把兩個 repo 都更新到最新的 `main`。
+2. 依下表修改對方。若對方的程式不受影響，仍要更新兩邊的版本對照表，並註明「程式不需修改」。
+3. 跑兩邊的測試：本專案的 `tools/selftest.js`，以及韌體 repo 的 `tests/vocab/` (其中 `site_e2e.cjs` 會用真正的網站測試兩邊加總)。
+4. 兩邊都 commit 並推送後才算完成，最後向使用者回報兩邊各改了什麼。無法存取其中一邊時，要明確說明還缺什麼。
+5. 發布正式網站仍須先取得使用者同意；執行 SQL 與燒錄韌體由使用者操作，需要時要提醒。
+
+| 改了什麼 | 對方要一起改 |
+|---|---|
+| `vocab2000.js`、`DAY_PLAN_SEED`、`seededShuffle`、`zhGlosses` | 韌體 repo 執行 `node tools/vocab/build_data.mjs <網站資料夾>`，再重新產生字型、編譯韌體 |
+| `SUPABASE_URL`、`SUPABASE_ANON_KEY` | 同上，會重新產生 `main/cloud_config.h` |
+| `history` / `mistakes` / `stats` 格式、`mergeCloudIntoStore`、清空紀錄 | `cloud/passport_sync.sql`、`tests/vocab/test_sync.sql` |
+| `passport_sync` 回覆的行 (`T D M S Q A R E`) 或 `AI Passport #n` 記號 | 網站 `parseCombinedProgress`、`DEVICE_MARK`；韌體 `main/sync_proto.c` |
+| 題型的種類或順序 | 網站 `renderCombinedProgress`；韌體 `QUIZ_KINDS`、`main/ui.c`；`cloud/passport_sync.sql` |
+| 學習進度的項目或算法 | 網站「進度」視窗與韌體「學習進度」畫面，兩邊數字必須相同 |
+
+### 版本對照
+
+兩個 repo 都有這張表 (韌體 repo 在 `README.md`)，每次更新都要在兩邊加上同一列，新的放最上面。
+
+| 日期 | 網站 | 韌體 | 需重新執行 SQL | 說明 |
+|---|---|---|---|---|
+| 2026-12-27 | v6.3.1 | 1.2.0 | 是 | 網站與 AI Passport 進度加總 |
