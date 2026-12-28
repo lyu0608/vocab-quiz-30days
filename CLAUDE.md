@@ -24,6 +24,7 @@
 ## 雙專案同步更新 (使用者要求)
 
 本專案與 AI Passport 韌體 [vocab-at-aipassport-2](https://github.com/lyu0608/vocab-at-aipassport-2) 是一組，**更新任何一邊，都要在同一次工作中同步更新另一邊**。
+**每次改版也要更新接手提示詞**：韌體 repo 的 [PROMPT.txt](https://github.com/lyu0608/vocab-at-aipassport-2/blob/main/PROMPT.txt)。
 要改哪些檔案、版本對照表，見 [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md) §11。沒有完成對方的更新，就不算完成；無法存取對方 repo 時，要明確告訴使用者還缺什麼。
 
 ## 提交與部署
