@@ -826,6 +826,15 @@
       <button class="modal-close" onclick="toggleChangelogModal(false)">&times;</button>
     </div>
     <div class="modal-body">
+      <!-- v6.5.1 by Claude：新增版本紀錄 -->
+      <div class="history-item">
+        <div class="history-tag">v6.5.1 by Claude - 讀不到進度時說明原因</div>
+        <div class="history-desc">
+          <ul>
+            <li><b>進度：</b>讀不到時分別說明是沒有網路、登入失效、雲端需要更新，或暫時連不到雲端，並告訴你該怎麼做。原本一律顯示「請稍後再試」。</li>
+          </ul>
+        </div>
+      </div>
       <!-- v6.5.0 by Claude：新增版本紀錄 -->
       <div class="history-item">
         <div class="history-tag">v6.5.0 by Claude - 區分網站與 AI Passport 的作答紀錄</div>
@@ -1301,7 +1310,9 @@ async function loadCombinedProgressOnce() {
   const user = currentUser;
   if (syncDebounceTimer) { clearTimeout(syncDebounceTimer); syncDebounceTimer = null; }
   if (!cloudReadOk) await syncFromCloud();
-  if (!cloudReadOk || !(await isAuthSessionForCurrentUser())) throw new Error("cloud not ready");
+  // v6.5.1 by Claude：區分登入失效與讀不到雲端，供 progressErrorText 說明原因
+  if (!(await isAuthSessionForCurrentUser())) throw Object.assign(new Error("signed out"), { code: "SIGNED_OUT" });
+  if (!cloudReadOk) throw new Error("cloud not ready");
   await syncToCloud();
   const before = userStore.stats ? userStore.stats.totalQ : 0;
   const { data: text, error } = await supabaseClient.rpc("passport_sync", { events: [] });
@@ -1426,21 +1437,38 @@ async function loadPassportLog() {
   if (box && currentUser === user) box.innerHTML = html;
 }
 
+// v6.5.1 by Claude：把讀不到進度的原因說清楚 (原本一律顯示「請稍後再試」，雲端函式過舊時等再久也不會好)
+async function progressErrorText(err) {
+  const kept = "作答紀錄仍保存在這台裝置。";
+  const code = String((err && err.code) || "");
+  // PGRST202：雲端沒有 passport_sync 這個函式；OLD_SQL：有函式，但版本太舊，沒有加總
+  if (code === "OLD_SQL" || code === "PGRST202") return "雲端需要更新：請管理者到 Supabase 重新執行最新的 passport_sync.sql。" + kept;
+  if (navigator.onLine === false) return "目前沒有網路，連上後再打開一次。" + kept;
+  if (code === "SIGNED_OUT") {
+    // 連不到伺服器時也會拿不到登入狀態，不能誤說成登入失效
+    const { error } = await supabaseClient.auth.getSession().catch(e => ({ error: e }));
+    if (!error || error.name !== "AuthRetryableFetchError") return "登入狀態已失效，請登出後重新登入。" + kept;
+  }
+  return `暫時連不到雲端，請稍後再試${/^[A-Z0-9]{5,8}$/.test(code) ? ` (代碼 ${code})` : ""}。${kept}`;
+}
+
 async function toggleProgressModal(show) {
   document.getElementById("progressModal").classList.toggle("hidden", !show);
   if (!show) return;
   const body = document.getElementById("progressModalBody");
   if (isGuest || !supabaseClient) { body.innerText = "登入後才能查看網站與 AI Passport 加總的進度。"; return; }
   body.innerText = "正在計算…";
+  const user = currentUser; // v6.5.1 by Claude
   try {
     const reply = await loadCombinedProgress(); // v6.5.0 by Claude：改為同時取得單字紀錄
     const p = parseCombinedProgress(reply && reply.text);
-    if (!p.ok) throw new Error("old passport_sync");
+    if (!p.ok) throw Object.assign(new Error("old passport_sync"), { code: "OLD_SQL" });
     body.innerHTML = renderCombinedProgress(p, reply.history);
     loadDeviceWeek(p.week); // v6.5.0 by Claude
     loadPassportLog(); // v6.4.0 by Claude
   } catch (err) {
-    body.innerText = "暫時無法讀取進度，請稍後再試。作答紀錄仍保存在這台裝置。";
+    const text = await progressErrorText(err); // v6.5.1 by Claude：說明原因
+    if (currentUser === user) body.innerText = text;
   }
 }
 
