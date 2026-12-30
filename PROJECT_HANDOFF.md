@@ -1,6 +1,6 @@
 # 英語單字特訓 App：專案交接文件
 
-> 給接手開發的工程師 / AI。寫於 2026-11-10，對應版本 **v6.4.0 by Claude**。
+> 給接手開發的工程師 / AI。寫於 2026-11-10，對應版本 **v6.5.0 by Claude**。
 > 舊的 `software_requirements_specification.md` 部分內容已過時 (字數、聽力來源)，以本文件為準。
 > 每次開發必守的規則摘要在 [CLAUDE.md](CLAUDE.md) (其他 AI 工具見 [AGENTS.md](AGENTS.md))。
 
@@ -117,7 +117,7 @@
 
 **`user_daily_activity`**：每位學員每天一列 (UNIQUE `user_id + activity_date`)，記錄上線秒數與作答題數，後台顯示最近 14 天。
 
-**`passport_answers`、`passport_days`、`passport_status`**：AI Passport 上傳的作答、每日成績與最後同步時間，由韌體 repo 的 `cloud/passport_sync.sql` 建立。網站只透過 `passport_sync` (加總) 與 `passport_log` (同步記錄，v6.4.0) 讀取；學員只看得到自己的，管理後台看不到。
+**`passport_answers`、`passport_days`、`passport_status`**：AI Passport 上傳的作答、每日成績與最後同步時間，由韌體 repo 的 `cloud/passport_sync.sql` 建立。網站只透過 `passport_sync` (加總) 與 `passport_log` (同步記錄，v6.4.0) 讀取，另外直接查詢 `passport_answers` 每天的筆數 (v6.5.0，區分近 7 天題數的來源)；每日成績以 `history.wordDef.Day_n.passport` 判斷是否在 AI Passport 完成；學員只看得到自己的，管理後台看不到。
 
 ### RLS 重點 (見 `tools/supabase_policies_*.sql`)
 - 學員只能讀寫自己的列；寫入的 `email` 必須等於登入者 email (`WITH CHECK (email = auth.jwt()->>'email')`)。
@@ -142,7 +142,7 @@
 ## 6. 開發規範 (使用者要求，請遵守)
 
 1. **每一處程式修改都要加註解**，繁體中文，標註版本，例如 `// v6.3.1 by Claude：…`。HTML 用 `<!-- … -->`。若換成其他 AI，請把 `by Claude` 換成自己的名稱，維持同樣格式。
-2. **版本紀錄要延續**：在 `#changelogModal` 最上方新增一筆 `vX.Y.Z by <名稱> - 標題`，保留所有舊紀錄。目前最新是 v6.4.0。
+2. **版本紀錄要延續**：在 `#changelogModal` 最上方新增一筆 `vX.Y.Z by <名稱> - 標題`，保留所有舊紀錄。目前最新是 v6.5.0。
 3. 題庫檔 (`vocab2000.js`、`cap_exam_bank.js`、`cap_listening_bank.js`) 一律用 `tools/` 的程式重新產生，不要手改。
 4. 真題/聽力只能用**官方原題與官方答案**，不可自編題目或標示假的出處 (v6.2.8 已移除先前編造的「真題」)。
 5. 部署前先跑自動測試，並檢查 `git status` 沒有夾帶無關檔案。
@@ -246,6 +246,7 @@ node tools/selftest.js
 
 | 日期 | 網站 | 韌體 | 需重新執行 SQL | 說明 |
 |---|---|---|---|---|
+| 2026-12-30 | v6.5.0 | 1.5.7 (程式不需修改) | 否 | 網站的成果、進度與後台區分網站和 AI Passport 的作答紀錄 |
 | 2026-12-30 | v6.4.0 (程式不需修改) | 1.5.7 | 否 | 只要在同步，畫面最下方就顯示讀秒；修正記滿 4 組 Wi-Fi 時清單可能出錯 |
 | 2026-12-30 | v6.4.0 (程式不需修改) | 1.5.6 | 否 | 做完題可選擇等待或背景同步並倒數，背景同步時各畫面有圖示；記住的 Wi-Fi 可選取重連 |
 | 2026-12-28 | v6.4.0 (程式不需修改) | 1.5.5 | 否 | AI Passport 可記住 4 個帳號並快速切換，切換前先同步（連續失敗 3 次可放棄同步） |

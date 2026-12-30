@@ -826,6 +826,17 @@
       <button class="modal-close" onclick="toggleChangelogModal(false)">&times;</button>
     </div>
     <div class="modal-body">
+      <!-- v6.5.0 by Claude：新增版本紀錄 -->
+      <div class="history-item">
+        <div class="history-tag">v6.5.0 by Claude - 區分網站與 AI Passport 的作答紀錄</div>
+        <div class="history-desc">
+          <ul>
+            <li><b>成果：</b>每筆紀錄標示「網站」或「AI Passport」，看得出是在哪裡完成的。</li>
+            <li><b>進度：</b>今天與近 7 天題數、單字題數分開列出兩邊的題數；每日成績以藍色 (網站) 和橘色 (AI Passport) 區分。</li>
+            <li><b>後台：</b>單字題數與完成天數列出其中多少來自 AI Passport。</li>
+          </ul>
+        </div>
+      </div>
       <!-- v6.4.0 by Claude：新增版本紀錄 -->
       <div class="history-item">
         <div class="history-tag">v6.4.0 by Claude - AI Passport 同步記錄</div>
@@ -1271,8 +1282,15 @@ function dropOldDeviceMarks(hist) {
   marks.forEach(k => { if (((hist[k] && hist[k].n) || 0) !== newest) delete hist[k]; });
 }
 
+// v6.5.0 by Claude：作答來源。雲端函式在 AI Passport 完成的每日成績加上 passport: true，累計題數則以 DEVICE_MARK 開頭；其餘都是網站的紀錄
+const SOURCE_WEB = "#2563eb", SOURCE_DEVICE = "#f59e0b";
+function isDeviceRecord(key, item) { return key.startsWith(DEVICE_MARK) || !!(item && item.passport); }
+function sourceBadge(device) {
+  return `<span style="display:inline-block; font-size:11px; font-weight:700; border-radius:4px; padding:0 5px; background:${device ? "#fef3c7" : "#dbeafe"}; color:${device ? "#92400e" : "#1e40af"};">${device ? "AI Passport" : "網站"}</span>`;
+}
+
 // v6.3.1 by Claude：先上傳網頁的作答，再由雲端算出網站與 AI Passport 的加總。
-// 回傳 passport_sync 的文字內容；同時把 AI Passport 的紀錄合併進網頁，但不切換目前天數，以免打斷作答
+// 回傳 passport_sync 的文字內容與雲端的單字紀錄 (v6.5.0 by Claude：用來判斷每日成績的來源)；同時把 AI Passport 的紀錄合併進網頁，但不切換目前天數，以免打斷作答
 let combinedBusy = null;
 function loadCombinedProgress() {
   if (!combinedBusy) combinedBusy = loadCombinedProgressOnce().finally(() => { combinedBusy = null; });
@@ -1298,7 +1316,7 @@ async function loadCombinedProgressOnce() {
     updateMistakeCount();
     refreshHistoryDisplay();
   }
-  return text;
+  return { text, history: readHistoryColumn(data.history).wordDef };
 }
 
 // v6.3.1 by Claude：解析 passport_sync 的回覆 (S 總計 / Q 題型 / A 幾天前的題數 / R 每日成績 / M 錯題)
@@ -1316,28 +1334,58 @@ function parseCombinedProgress(text) {
   return p;
 }
 
+// v6.5.0 by Claude：今天與近 7 天題數。device 是每天來自 AI Passport 的題數；讀不到時為 null，只顯示合計
+function renderWeek(week, device) {
+  const top = Math.max(...week, 1);
+  const bars = week.map((n, ago) => {
+    const d = device ? Math.min(device[ago], n) : 0, h = Math.max(Math.round(n / top * 70), 2), dh = n ? Math.round(h * d / n) : 0;
+    return `<div title="${device ? `網站 ${n - d} 題，AI Passport ${d} 題` : `${n} 題`}" style="flex:1; text-align:center; font-size:11px; color:var(--muted);">
+      <div>${n || ""}</div>
+      <div style="margin:2px 6px; border-radius:4px 4px 0 0; overflow:hidden;">
+        <div style="height:${dh}px; background:${SOURCE_DEVICE};"></div><div style="height:${h - dh}px; background:${n ? SOURCE_WEB : "#e2e8f0"};"></div></div>
+      <div style="${ago ? "" : "font-weight:700; color:var(--text);"}">${ago === 0 ? "今天" : ago === 1 ? "昨天" : ago + "天前"}</div></div>`;
+  }).reverse().join("");
+  const today = device ? Math.min(device[0], week[0]) : 0;
+  return `<div style="display:flex; align-items:flex-end;">${bars}</div>
+    ${device ? `<div style="font-size:12px; margin-top:6px;">今天：🔵 網站 <b>${week[0] - today}</b> 題　🟠 AI Passport <b>${today}</b> 題</div>` : ""}`;
+}
+
+// v6.5.0 by Claude：近 7 天每天來自 AI Passport 的題數 (台灣日期)。只向雲端要數量，不下載內容；失敗時維持只顯示合計
+async function loadDeviceWeek(week) {
+  const user = currentUser;
+  try {
+    const today = new Date(new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Taipei" }) + "T00:00:00+08:00").getTime();
+    const replies = await Promise.all(week.map((_, ago) => supabaseClient.from("passport_answers").select("event_id", { count: "exact", head: true })
+      .eq("user_id", user.id).eq("active", true)
+      .gte("answered_at", new Date(today - ago * 86400000).toISOString()).lt("answered_at", new Date(today - (ago - 1) * 86400000).toISOString())));
+    if (replies.some(r => r.error || typeof r.count !== "number")) return;
+    const box = document.getElementById("progressWeekBox");
+    if (box && currentUser === user) box.innerHTML = renderWeek(week, replies.map(r => r.count));
+  } catch (err) { /* 維持只顯示合計 */ }
+}
+
 // v6.3.1 by Claude：詳細進度畫面 (內容全部是數字與固定文字，不含使用者輸入)
-function renderCombinedProgress(p) {
+function renderCombinedProgress(p, history = {}) {
   const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
   const web = Math.max(p.total - p.device, 0);
   const names = ["🔤 單字", "🔥 單字(難)", "📝 填空", "🏛️ 真題", "🎧 聽力"];
-  const top = Math.max(...p.week, 1);
-  const bars = p.week.map((n, ago) => `<div style="flex:1; text-align:center; font-size:11px; color:var(--muted);">
-      <div>${n || ""}</div>
-      <div style="height:${Math.max(Math.round(n / top * 70), 2)}px; background:${ago ? "var(--primary)" : "#f59e0b"}; border-radius:4px 4px 0 0; margin:2px 6px;"></div>
-      <div>${ago === 0 ? "今天" : ago === 1 ? "昨天" : ago + "天前"}</div></div>`).reverse().join("");
   const row = (a, b) => `<div style="display:flex; justify-content:space-between; padding:3px 0;"><span>${a}</span><b>${b}</b></div>`;
   const title = t => `<div style="font-weight:700; margin:14px 0 6px;">${t}</div>`;
-  const days = Array.from({ length: 30 }, (_, i) => p.days[i + 1]).map((d, i) =>
-    `<div title="${d ? `${d.score}/${d.total}` : "未完成"}" style="text-align:center; border-radius:6px; padding:3px 0; font-size:11px; background:${d ? "#dcfce7" : "#f1f5f9"}; color:${d ? "#166534" : "#64748b"};">${i + 1}<br><b>${d ? pct(d.score, d.total) + "%" : "–"}</b></div>`).join("");
+  // v6.5.0 by Claude：每日成績依完成的地方分色
+  const days = Array.from({ length: 30 }, (_, i) => p.days[i + 1]).map((d, i) => {
+    const device = isDeviceRecord("", history["Day_" + (i + 1)]);
+    return `<div title="${d ? `${d.score}/${d.total}，在${device ? " AI Passport " : "網站"}完成` : "未完成"}" style="text-align:center; border-radius:6px; padding:3px 0; font-size:11px; background:${!d ? "#f1f5f9" : device ? "#fef3c7" : "#dbeafe"}; color:${!d ? "#64748b" : device ? "#92400e" : "#1e40af"};">${i + 1}<br><b>${d ? pct(d.score, d.total) + "%" : "–"}</b></div>`;
+  }).join("");
+  // AI Passport 只有單字題型，其他題型都是網站
+  const wordSplit = p.device && p.kinds[0] ? `<div style="font-size:12px; color:var(--muted); text-align:right;">🔵 網站 ${Math.max(p.kinds[0].total - p.device, 0)} 題　🟠 AI Passport ${p.device} 題</div>` : "";
   return `<div style="text-align:center;"><span style="font-size:30px; font-weight:800; color:var(--primary);">${p.total}</span> 題，正確率 <b>${pct(p.correct, p.total)}%</b></div>
     <div style="display:flex; height:8px; border-radius:4px; overflow:hidden; background:#e2e8f0; margin:8px 0;">
       <div style="width:${p.total ? web / p.total * 100 : 0}%; background:var(--primary);"></div><div style="flex:${p.device ? 1 : 0}; background:#f59e0b;"></div></div>
     ${row("🔵 網站", web + " 題")}${row("🟠 AI Passport", p.device + " 題")}${row("今天", p.week[0] + " 題")}${row("單字錯題本", p.mistakes + " 字")}
     ${title("AI Passport 同步記錄")}<div id="passportLogBox">讀取中…</div>
-    ${title("近 7 天題數")}<div style="display:flex; align-items:flex-end;">${bars}</div>
-    ${title("各題型")}${p.kinds.map((k, i) => row(names[i], `${k.total} 題・${pct(k.correct, k.total)}%・${k.days}/30 天`)).join("")}
-    ${title("單字每日成績")}<div style="display:grid; grid-template-columns:repeat(6, 1fr); gap:5px;">${days}</div>`;
+    ${title("近 7 天題數")}<div id="progressWeekBox">${renderWeek(p.week, null)}</div>
+    ${title("各題型")}${p.kinds.map((k, i) => row(names[i], `${k.total} 題・${pct(k.correct, k.total)}%・${k.days}/30 天`) + (i ? "" : wordSplit)).join("")}
+    ${title("單字每日成績")}<div style="font-size:12px; margin-bottom:6px;">完成的地方：${sourceBadge(false)} ${sourceBadge(true)}</div><div style="display:grid; grid-template-columns:repeat(6, 1fr); gap:5px;">${days}</div>`;
 }
 
 // v6.4.0 by Claude：AI Passport 同步記錄。資料來自雲端函式 passport_log；單字文字由裝置上傳，一律經過 escapeHtml
@@ -1385,9 +1433,11 @@ async function toggleProgressModal(show) {
   if (isGuest || !supabaseClient) { body.innerText = "登入後才能查看網站與 AI Passport 加總的進度。"; return; }
   body.innerText = "正在計算…";
   try {
-    const p = parseCombinedProgress(await loadCombinedProgress());
+    const reply = await loadCombinedProgress(); // v6.5.0 by Claude：改為同時取得單字紀錄
+    const p = parseCombinedProgress(reply && reply.text);
     if (!p.ok) throw new Error("old passport_sync");
-    body.innerHTML = renderCombinedProgress(p);
+    body.innerHTML = renderCombinedProgress(p, reply.history);
+    loadDeviceWeek(p.week); // v6.5.0 by Claude
     loadPassportLog(); // v6.4.0 by Claude
   } catch (err) {
     body.innerText = "暫時無法讀取進度，請稍後再試。作答紀錄仍保存在這台裝置。";
@@ -1640,6 +1690,7 @@ async function fetchAdminAllProgress() {
         }
       });
 
+      let deviceTotal = 0, deviceDays = 0; // v6.5.0 by Claude
       Object.keys(historyByQuiz).forEach(qKey => {
         const qHist = historyByQuiz[qKey] || {};
         Object.keys(qHist).forEach(recordKey => {
@@ -1655,6 +1706,11 @@ async function fetchAdminAllProgress() {
           if (recordKey.startsWith("Day_")) {
             const m = recordKey.match(/\d+/);
             if (m) typeStats[targetType].days.add(parseInt(m[0], 10));
+          }
+          // v6.5.0 by Claude：統計來自 AI Passport 的完成天數與累計題數
+          if (isDeviceRecord(recordKey, item)) {
+            if (recordKey.startsWith(DEVICE_MARK)) deviceTotal = Math.max(deviceTotal, Number(item && item.total) || 0);
+            else deviceDays++;
           }
 
           if (item && item.total !== undefined && typeStats[targetType].total < (item.total || 0)) {
@@ -1712,6 +1768,7 @@ async function fetchAdminAllProgress() {
         <td style="color:${avgRate >= 80 ? 'var(--success)' : 'var(--amber)'}; font-weight:700;">${avgRate}%</td>
         <td style="text-align:left; padding:6px; line-height:1.7;">
           ${renderTypeClassification("🔤 單字", typeStats.wordDef, "badge-word")}<br>
+          ${deviceTotal || deviceDays ? `<span style="font-size:11px; color:#92400e;">└ 其中 AI Passport：${deviceDays} 天、${deviceTotal} 題</span><br>` : "" /* v6.5.0 by Claude */}
           ${renderTypeClassification("🔥 單字(難)", typeStats.hard, "badge-hard")}<br>
           ${renderTypeClassification("📝 填空", typeStats.cloze, "badge-cloze")}<br>
           ${renderTypeClassification("🏛️ 真題", typeStats.exam, "badge-exam")}<br>
@@ -2629,9 +2686,10 @@ function refreshHistoryDisplay() {
     return;
   }
 
+  // v6.5.0 by Claude：每筆標示在網站或 AI Passport 完成
   details.innerHTML = entries.map(([k, v]) => `
     <div style="border-bottom: 1px dashed #e2e8f0; padding: 4px 0;">
-      • <b>${escapeHtml(k.startsWith(DEVICE_MARK) ? "AI Passport 累計" : k)}</b> [${currentTypeName}] ➔ 得分: <b>${v.score}/${v.total}</b> | 正確率: <b>${v.rate}%</b> | 完成日期: ${v.date || ''}
+      • ${sourceBadge(isDeviceRecord(k, v))} <b>${escapeHtml(k.startsWith(DEVICE_MARK) ? "累計" : k)}</b> [${currentTypeName}] ➔ 得分: <b>${v.score}/${v.total}</b> | 正確率: <b>${v.rate}%</b> | 完成日期: ${v.date || ''}
     </div>
   `).join("");
 }
