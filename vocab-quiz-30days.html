@@ -826,6 +826,17 @@
       <button class="modal-close" onclick="toggleChangelogModal(false)">&times;</button>
     </div>
     <div class="modal-body">
+      <!-- v6.6.0 by Claude：新增版本紀錄 -->
+      <div class="history-item">
+        <div class="history-tag">v6.6.0 by Claude - 連續答對 3 次就消除錯題</div>
+        <div class="history-desc">
+          <ul>
+            <li><b>錯題會消除：</b>同一題連續答對 3 次就從錯題移除；中間答錯會重新計算，消除後又答錯會再加入。五種題型都適用，各自計算。</li>
+            <li><b>與 AI Passport 合併計算：</b>單字題在網站和 AI Passport 答對的次數相加，兩邊的錯題數一致。</li>
+            <li><b>看得到進度：</b>答對錯題時，顯示已連續答對幾次、還差幾次。作答紀錄和成績不受影響。</li>
+          </ul>
+        </div>
+      </div>
       <!-- v6.5.1 by Claude：新增版本紀錄 -->
       <div class="history-item">
         <div class="history-tag">v6.5.1 by Claude - 讀不到進度時說明原因</div>
@@ -1252,6 +1263,48 @@ function readMistakesColumn(m) {
   return out;
 }
 
+// ==========================================
+// v6.6.0 by Claude：連續答對 3 次就從錯題消除，網站與 AI Passport 的作答合併計算 (雲端函式 passport_sync 使用相同規則與格式)。
+// 每題記在 stats.fix[題型][itemId] = [最後答錯的時間, 之後答對的時間…最多 3 個] (Unix 秒)。
+// 合併時答錯取較晚的時間、答對取聯集並去掉答錯之前的，所以不論誰先同步結果都一樣；
+// 消除後仍保留這筆，其他裝置帶著舊錯題回來時才不會復活。沒有紀錄的舊錯題從 FIX_SINCE 起算
+// ==========================================
+const MISTAKE_CLEAR = 3, FIX_SINCE = 1798646400; // 2026-12-31 00:00 台灣時間，與 passport_sync.sql 的 fix_since 相同
+function readFix(stats, type, id) {
+  const of = stats && stats.fix && stats.fix[type];
+  const v = of && Object.prototype.hasOwnProperty.call(of, id) ? of[id] : null;
+  return Array.isArray(v) && v.length && v.every(Number.isFinite) ? v : [FIX_SINCE];
+}
+function isCleared(stats, type, id) { return readFix(stats, type, id).length > MISTAKE_CLEAR; }
+function mergeFix(a, b) {
+  const out = {};
+  QUIZ_TYPES.forEach(t => {
+    const ids = [a, b].flatMap(s => Object.keys((s && s.fix && s.fix[t]) || {}));
+    if (!ids.length) return;
+    out[t] = {};
+    new Set(ids).forEach(id => {
+      const x = readFix(a, t, id), y = readFix(b, t, id), wrong = Math.max(x[0], y[0]);
+      const right = [...new Set([...x.slice(1), ...y.slice(1)])].filter(n => n > wrong).sort((m, n) => m - n).slice(-MISTAKE_CLEAR);
+      out[t][id] = [wrong, ...right];
+    });
+  });
+  return out;
+}
+// 記錄一次作答，回傳這個錯題已連續答對幾次 (3 = 剛從錯題消除，0 = 答錯或不是錯題)
+function noteMistakeAnswer(item, isCorrect) {
+  const type = currentQuizType, stats = userStore.stats, id = itemId(item);
+  const list = userStore.mistakesByQuiz[type] || [];
+  if (isCorrect && !list.some(m => itemId(m) === id)) return 0;
+  const old = readFix(stats, type, id);
+  const now = Math.max(Math.round(Date.now()) / 1000, old[old.length - 1] + 0.001); // 電腦時鐘往回調時仍保持先後順序
+  if (!stats.fix || typeof stats.fix !== "object") stats.fix = {};
+  if (!stats.fix[type]) stats.fix[type] = {};
+  stats.fix[type][id] = isCorrect ? [old[0], ...old.slice(1), now].slice(0, MISTAKE_CLEAR + 1) : [now];
+  if (!isCorrect) return 0;
+  if (isCleared(stats, type, id)) userStore.mistakesByQuiz[type] = list.filter(m => itemId(m) !== id);
+  return stats.fix[type][id].length - 1;
+}
+
 // v6.2.7 by Claude：合併雲端與本機進度，不以雲端直接覆蓋。因先前上傳一律失敗，
 // 各裝置本機才有最近的作答紀錄；合併規則：紀錄取聯集 (同一筆以本機為準)、錯題取聯集、
 // 統計數字取較大值、啟動日以雲端為準 (管理者可在後台修改)
@@ -1270,6 +1323,10 @@ function mergeCloudIntoStore(local, cloudRow) {
   const cStats = cloudRow.stats || {};
   const lStats = merged.stats || {};
   merged.stats = { ...cStats, ...lStats };
+  // v6.6.0 by Claude：合併連續答對次數，並移除已在任一裝置消除的錯題
+  const fix = mergeFix(cStats, lStats);
+  if (Object.keys(fix).length) merged.stats.fix = fix;
+  QUIZ_TYPES.forEach(t => { merged.mistakesByQuiz[t] = merged.mistakesByQuiz[t].filter(m => !isCleared(merged.stats, t, itemId(m))); });
   merged.stats.totalQ = Math.max(cStats.totalQ || 0, lStats.totalQ || 0);
   merged.stats.totalCorrect = Math.max(cStats.totalCorrect || 0, lStats.totalCorrect || 0);
   QUIZ_TYPES.forEach(t => {
@@ -2615,6 +2672,8 @@ function checkAnswer(btn, selectedText, item, answerTarget) {
   if (!userStore.stats[currentQuizType]) userStore.stats[currentQuizType] = { total: 0, correct: 0 };
   userStore.stats[currentQuizType].total = (userStore.stats[currentQuizType].total || 0) + 1;
 
+  const streak = noteMistakeAnswer(item, isCorrect); // v6.6.0 by Claude：連續答對 3 次就從錯題消除
+
   if (isCorrect) {
     correctCount++;
     userStore.stats.totalCorrect = (userStore.stats.totalCorrect || 0) + 1;
@@ -2673,6 +2732,11 @@ function checkAnswer(btn, selectedText, item, answerTarget) {
       expBox.innerHTML = `<div class="explanation-title">💡 單字解析</div><span class="sentence-en">• 英文單字：<b>${item.en}</b> ${item.kk || ''}</span><span class="sentence-zh">• 中文解釋：${item.pos ? `(${item.pos}) ` : ''}${item.zh}</span><div class="grammar-note">會考核心高頻詞</div>`;
     }
   }
+  // v6.6.0 by Claude：告訴學員這個錯題還差幾次
+  if (!isCorrect || streak) {
+    expBox.insertAdjacentHTML("beforeend", `<div id="streakNote" style="margin-top:8px; font-weight:700; color:${isCorrect ? "#166534" : "var(--danger)"};">${!isCorrect ? `已加入錯題，連續答對 ${MISTAKE_CLEAR} 次就會消除`
+      : streak >= MISTAKE_CLEAR ? `🎉 連續答對 ${MISTAKE_CLEAR} 次，已從錯題消除` : `錯題連續答對 ${streak} / ${MISTAKE_CLEAR} 次，再 ${MISTAKE_CLEAR - streak} 次就會消除`}</div>`);
+  }
   document.getElementById("scoreText").innerText = `正確: ${correctCount} | 錯誤: ${wrongCount}`;
   document.getElementById("nextBtn").disabled = false;
 }
@@ -2697,7 +2761,7 @@ function reviewMistakes() {
   isRandomMode = false;
   currentTestQueue = shuffle(currentMistakes);
   currentIndex = 0; correctCount = 0; wrongCount = 0;
-  document.getElementById("poolInfoText").innerText = `純錯題特訓 (${currentTestQueue.length} 題)`;
+  document.getElementById("poolInfoText").innerText = `純錯題特訓 (${currentTestQueue.length} 題)・連續答對 ${MISTAKE_CLEAR} 次就消除`; // v6.6.0 by Claude
   renderQuestion();
 }
 
