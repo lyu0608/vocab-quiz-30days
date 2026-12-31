@@ -2734,7 +2734,7 @@ function checkAnswer(btn, selectedText, item, answerTarget) {
   }
   // v6.6.0 by Claude：告訴學員這個錯題還差幾次
   if (!isCorrect || streak) {
-    expBox.insertAdjacentHTML("beforeend", `<div id="streakNote" style="margin-top:8px; font-weight:700; color:${isCorrect ? "#166534" : "var(--danger)"};">${!isCorrect ? `已加入錯題，連續答對 ${MISTAKE_CLEAR} 次就會消除`
+    expBox.insertAdjacentHTML("afterbegin", `<div id="streakNote" style="margin-bottom:8px; font-weight:700; color:${isCorrect ? "#166534" : "var(--danger)"};">${!isCorrect ? `已加入錯題，連續答對 ${MISTAKE_CLEAR} 次就會消除`
       : streak >= MISTAKE_CLEAR ? `🎉 連續答對 ${MISTAKE_CLEAR} 次，已從錯題消除` : `錯題連續答對 ${streak} / ${MISTAKE_CLEAR} 次，再 ${MISTAKE_CLEAR - streak} 次就會消除`}</div>`);
   }
   document.getElementById("scoreText").innerText = `正確: ${correctCount} | 錯誤: ${wrongCount}`;
